@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portal Panic</title>
+<style>
+:root{color-scheme:dark;--ink:#edf2ed;--muted:#a0b3b1;--edge:#33434b;--acid:#dcff76}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 5% 0%,#2b413b,transparent 50%),#121c23;color:var(--ink);font:15px system-ui,sans-serif}main{max-width:1240px;margin:auto;padding:30px clamp(14px,4vw,44px)}header{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:22px}h1{font-size:clamp(42px,8vw,88px);line-height:.85;letter-spacing:-.09em;margin:0;color:var(--acid);font-weight:950}p{color:var(--muted);margin:10px 0}button,input{font:inherit}button{cursor:pointer;border:1px solid var(--edge);border-radius:8px;padding:10px 14px;background:#233338;color:var(--ink);font-weight:750}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--acid);outline-offset:3px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 295px;gap:16px}.panel{background:#18252c;border:1px solid var(--edge);border-radius:14px;padding:14px}.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.die{display:grid;place-items:center;width:48px;height:48px;border-radius:9px;color:#142019;background:var(--acid);font-size:31px;font-weight:900}.roll{background:var(--acid);color:#142019;min-width:110px}#status{flex:1;min-width:130px;font-weight:700}.board{margin-top:14px;height:min(64vh,630px);min-height:280px;overflow:auto;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;align-content:start;overscroll-behavior:contain;padding:4px}.tile{height:clamp(47px,6vw,68px);background:#25373e;border:1px solid #354a50;border-radius:7px;position:relative;padding:4px;color:#c6d6d5;font:11px ui-monospace,monospace}.tile b{display:block;text-align:center;font:800 clamp(12px,2.4vw,22px) system-ui}.tile.up,.tile.ladder,.tile.good,.tile.again{background:#263e35;color:#bcffb9;border-color:#3c6551}.tile.back,.tile.bad,.tile.web{background:#41313d;color:#ffc5d9;border-color:#62465a}.tile.hot{outline:2px solid var(--acid);z-index:1}.tile.end{background:var(--acid);color:#182520}.pieces{position:absolute;bottom:4px;left:3px;right:3px;display:flex;justify-content:center;flex-wrap:wrap;gap:2px}.piece{border-radius:50%;width:clamp(6px,1.2vw,12px);height:clamp(6px,1.2vw,12px);box-shadow:0 0 0 1px #10191c}.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:12px}aside{display:grid;align-content:start;gap:12px}h2{font-size:15px;margin:0 0 10px}.rival{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:7px;margin:9px 0}.rival small{color:var(--muted)}.rival .track{grid-column:2/4;height:3px;background:#34454b;border-radius:4px;overflow:hidden}.track i{display:block;height:100%}.dot{width:9px;height:9px;border-radius:50%}.chat{height:252px;overflow:auto;overflow-wrap:anywhere}.chat div{padding:6px 0;border-bottom:1px solid #2a3b42;font-size:13px}.chat b{margin-right:6px}form{display:flex;gap:5px;margin-top:10px}input[type=text]{min-width:0;width:100%;background:#111d23;color:var(--ink);border:1px solid var(--edge);border-radius:7px;padding:7px}label,summary{font-size:12px;color:var(--muted)}summary{cursor:pointer;margin-top:10px}@media(max-width:760px){.layout{grid-template-columns:1fr}.board{height:46vh}.chat{height:180px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style></head>
+<body><main><header><div><h1>Portal Panic</h1><p>A 240-space race through shortcuts, traps, and very loud bots.</p></div><button id="reset">New race</button></header>
+<div class="layout"><section class="panel" aria-label="Race board"><div class="controls"><div class="die" id="die" aria-label="Die">–</div><button class="roll" id="roll">Roll dice</button><span id="status" role="status"></span><label><input type="checkbox" id="fast"> Fast bots</label><label><input type="checkbox" id="follow" checked> Follow turns</label></div>
+<div class="board" id="board" tabindex="0" aria-label="240-space track"></div><div class="legend"><span>+4 Boost</span><span>−4 Setback</span><span>🪜 Ladder</span><span>🌀 Good portal</span><span>◉ Bad portal</span><span>🕸 Skip a turn</span><span>↻ Roll again</span></div><details><summary>How to play</summary><p>Roll to move along the numbered track. Each landing triggers one tile effect. Ladders and good portals move you forward, bad portals send you back, and webs cost your next turn. First to reach or pass space 240 wins. Select any tile to see what it does.</p></details><p id="tileInfo" aria-live="polite"></p></section>
+<aside><section class="panel"><h2>Race standings</h2><div id="standings"></div></section><section class="panel"><h2>Race chat <small>· simulated bots</small></h2><div class="chat" id="chat" role="log" aria-label="Race chat"></div><form id="say"><input id="message" type="text" placeholder="Say something…" aria-label="Chat message" maxlength="140" autocomplete="off" required><button>Send</button></form></section></aside></div></main>
+<script>
+const END = 240;
+const get = id => document.getElementById(id);
+const board = get('board');
+const roll = get('roll');
+const chat = get('chat');
+const roster = [
+  ['You','#dcff76'], ['LagGoblin','#ffb76f'], ['PortalGremlin','#d3a8ff'],
+  ['WebEnjoyer','#ff96b8'], ['Dice.exe','#71dfff']
+];
+const effects = [
+  ['up','+4','Boost',4], ['back','−4','Setback',-4],
+  ['ladder','🪜','Ladder',12], ['good','🌀','Good portal',23],
+  ['bad','◉','Bad portal',-19], ['web','🕸','Spider web',0], ['again','↻','Extra roll',0]
+];
+const reactions = {
+  up:['Four free spaces? I’ll take it.','Tiny boost, huge ego.'],
+  back:['The board just hit undo.','I walked four spaces for nothing.'],
+  ladder:['Stairs would’ve been slower.','Vertical gameplay unlocked.'],
+  good:['That portal understood the assignment.','BRB, skipping an entire row.'],
+  bad:['Wrong dimension. Send help.','I want a refund on that portal.'],
+  web:['Tell the spider I’m busy.','I live here now.'],
+  again:['My dice have overtime pay.','One more roll? Say less.'],
+  skip:['Still stuck. The spider charges rent now.','Go on without me. I’ll negotiate.'],
+  normal:['I’m calling that strategic walking.','The finish line is probably real.','My dice are warming up.']
+};
+const pick = items => items[Math.floor(Math.random() * items.length)];
+const clamp = position => Math.max(0,Math.min(END,position));
+let tiles, players, turn, winner, busy, generation = 0, timer, last;
+function post(name, message, color = '#a0b3b1') {
+  const row = document.createElement('div');
+  const author = document.createElement('b');
+  author.style.color = color;
+  author.textContent = name;
+  row.append(author, document.createTextNode(message));
+  chat.append(row);
+  if (chat.children.length > 90) chat.firstElementChild.remove();
+  chat.scrollTop = chat.scrollHeight;
+}
+function describe(n) {
+  const effect = tiles[n];
+  if (n === END) return 'Finish';
+  if (!effect) return 'Clear space';
+  if (effect[3]) return effect[2] + ' → ' + clamp(n + effect[3]);
+  return effect[0] === 'web' ? 'Spider web · skip next turn' : 'Extra roll';
+}
+function buildBoard() {
+  board.replaceChildren();
+  for (let row = 0; row < 24; row++) {
+    for (let column = 0; column < 10; column++) {
+      const n = row * 10 + (row % 2 ? 10 - column : column + 1);
+      const cell = document.createElement('button');
+      cell.className = 'tile ' + (n === END ? 'end' : tiles[n]?.[0] || '');
+      cell.id = 'space-' + n;
+      cell.title = n + ' · ' + describe(n);
+      cell.setAttribute('aria-label',cell.title);
+      cell.append(document.createTextNode(n));
+      const icon = document.createElement('b');
+      icon.textContent = n === END ? '🏁' : tiles[n]?.[1] || '';
+      const pieces = document.createElement('span');
+      pieces.className = 'pieces';
+      cell.append(icon,pieces);
+      cell.onclick = () => { get('tileInfo').textContent = cell.title; };
+      board.append(cell);
+    }
+  }
+}
+function render(focus) {
+  for (const cell of board.children) {
+    cell.classList.remove('hot');
+    cell.lastElementChild.replaceChildren();
+  }
+  for (const player of players) {
+    if (!player.position) continue;
+    const piece = document.createElement('span');
+    piece.className = 'piece';
+    piece.style.background = player.color;
+    piece.title = player.name;
+    get('space-' + player.position).lastElementChild.append(piece);
+  }
+  if (focus) {
+    const cell = get('space-' + focus);
+    cell.classList.add('hot');
+    if (get('follow').checked) {
+      board.scrollTo({top:board.scrollTop + cell.getBoundingClientRect().top - board.getBoundingClientRect().top - board.clientHeight / 2 + cell.clientHeight / 2,behavior:'instant'});
+    }
+  }
+  get('standings').innerHTML = [...players].sort((a,b) => b.position - a.position).map(player =>
+    '<div class="rival"><span class="dot" style="background:' + player.color + '"></span><strong>' +
+    player.name + (player.web ? ' 🕸' : '') + '</strong><small>' + (player.position || 'Start') +
+    '</small><div class="track"><i style="background:' + player.color + ';width:' + (100 * player.position / END) + '%"></i></div></div>'
+  ).join('');
+  roll.disabled = busy || turn !== 0 || Boolean(winner);
+  get('status').textContent = winner ? (winner === players[0] ? '🏆 You win!' : '🏆 ' + winner.name + ' wins!') : last;
+}
+function next() {
+  if (winner) return;
+  const player = players[turn];
+  if (turn === 0 && !player.web) {
+    last = 'Your turn · roll the dice';
+    render();
+    return;
+  }
+  last = player.name === 'You' ? 'You’re caught in a web' : player.name + ' is up';
+  render();
+  timer = setTimeout(play, get('fast').checked ? 35 : 440);
+}
+async function play() {
+  if (busy || winner) return;
+  const round = generation;
+  const player = players[turn];
+  busy = true;
+  let extra = false;
+  let reaction = 'normal';
+  if (player.web) {
+    player.web = false;
+    reaction = 'skip';
+    last = player.name === 'You' ? 'You skipped a turn' : player.name + ' skipped a turn';
+    post('Board',last + ' to escape the web.');
+  } else {
+    const die = 1 + Math.floor(Math.random() * 6);
+    get('die').textContent = die;
+    player.position = clamp(player.position + die);
+    const landed = player.position;
+    last = player.name + ' rolled ' + die + ' → ' + landed;
+    render(landed);
+    const effect = tiles[landed];
+    if (effect) {
+      await new Promise(resolve => setTimeout(resolve,get('fast').checked ? 35 : 440));
+      if (round !== generation) return;
+      reaction = effect[0];
+      player.position = clamp(landed + effect[3]);
+      player.web = reaction === 'web';
+      extra = reaction === 'again';
+      last = player.name + ' · ' + describe(landed);
+      post('Board',player.name + ' landed on ' + landed + ' · ' + describe(landed));
+    }
+  }
+  if (player.position === END) {
+    winner = player;
+    post('Board',player.name + ' reached the finish!');
+  } else if (turn !== 0 && (reaction !== 'normal' || Math.random() < .16)) {
+    post(player.name,pick(reactions[reaction]),player.color);
+  } else if (turn === 0 && reaction !== 'normal') {
+    const bot = pick(players.slice(1));
+    const comments = {up:'Four free spaces for you!',back:'Oof. Four spaces back.',ladder:'That ladder just saved you a bunch of rolls.',good:'You got the good portal! Save one for me.',bad:'I saw where that portal sent you. Brutal.',web:'The spider got you. We’ll keep your spot warm.',again:'You get another roll? I demand a recount.'};
+    post(bot.name,comments[reaction],bot.color);
+  }
+  render(player.position);
+  await new Promise(resolve => setTimeout(resolve,get('fast').checked ? 35 : 550));
+  if (round !== generation || winner) return;
+  busy = false;
+  if (!extra) turn = (turn + 1) % players.length;
+  next();
+}
+function reset() {
+  generation++;
+  clearTimeout(timer);
+  players = roster.map(([name,color]) => ({name,color,position:0,web:false}));
+  turn = 0;
+  winner = null;
+  busy = false;
+  tiles = [];
+  for (let n = 5; n < END; n += 2 + Math.floor(Math.random() * 4)) {
+    tiles[n] = pick(effects);
+  }
+  // Every board introduces each effect, even if the random layout is unusual.
+  effects.forEach((effect,index) => { tiles[6 + index * 5] = effect; });
+  get('die').textContent = '–';
+  get('tileInfo').textContent = '';
+  chat.replaceChildren();
+  buildBoard();
+  board.scrollTop = 0;
+  post(players[1].name,'240 spaces? I packed one sandwich.',players[1].color);
+  post(players[2].name,'If you see a portal, press it. This is unbiased advice.',players[2].color);
+  next();
+}
+roll.onclick = () => { if (turn === 0 && !players[0].web) play(); };
+get('reset').onclick = reset;
+get('say').onsubmit = event => {
+  event.preventDefault();
+  const input = get('message');
+  const message = input.value.trim();
+  if (!message) return;
+  post('You',message,players[0].color);
+  input.value = '';
+  const bot = pick(players.slice(1));
+  const reply = /\b(portal|web|spider|ladder)\b/i.test(message) ? 'The board heard you. It’s plotting something.' :
+    /\b(hi|hello|hey|ayo)\b/i.test(message) ? 'Hey! See you at space 240.' :
+    pick(['Okay, but can your dice back that up?', 'I’ll remember that when I’m in first place.', 'Big talk for a board with this many traps.']);
+  post(bot.name,reply,bot.color);
+};
+reset();
+</script></body></html>
